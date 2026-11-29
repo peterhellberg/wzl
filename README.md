@@ -56,6 +56,8 @@ project's root.
 3. **After blocks** — a bare `}` needs a blank line before the next sibling
    statement at the same or outer indentation. Closers like `};`, `},` and
    `});` are not block ends.
+4. **After an early exit** — a statement containing `return` or `try` needs a
+   blank line before a following `return`, `if`, `for`, or `while`.
 
 For example:
 
@@ -77,7 +79,7 @@ closings (`},`), and statements inside the enclosing block after a nested block.
 ## Output and exit status
 
 Diagnostics go to stderr as `path:line: rule: source line`, where `rule` is one
-of `after_defer`, `after_decl_run`, or `after_block`.
+of `after_defer`, `after_decl_run`, `after_block`, or `after_early_exit`.
 
 | Mode             | No violations | Violations found |
 | ---------------- | ------------- | ---------------- |

@@ -1,10 +1,11 @@
 //! Tiny wsl-inspired whitespace linter for Zig sources.
 //! Rules: blank after `defer`, after a 2+ declaration run before control flow,
-//! and after a block before the next statement.
+//! after a block before the next statement, and after an early exit (`return`
+//! or `try`) before control flow or `return`.
 
 const std = @import("std");
 
-const Rule = enum { after_defer, after_decl_run, after_block };
+const Rule = enum { after_defer, after_decl_run, after_block, after_early_exit };
 
 fn starts(line: []const u8, prefix: []const u8) bool {
     return std.mem.startsWith(u8, line, prefix);
@@ -77,7 +78,12 @@ fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, 
         if (!blank) {
             if (prev) |p| {
                 var rule: ?Rule = null;
-                if (isDeferStatement(p) and !starts(line, "}")) {
+                if ((std.mem.indexOf(u8, p, "return") != null or std.mem.indexOf(u8, p, "try ") != null) and
+                    !std.mem.endsWith(u8, p, "{") and
+                    (isControl(line) or starts(line, "return ")))
+                {
+                    rule = .after_early_exit;
+                } else if (isDeferStatement(p) and !starts(line, "}")) {
                     rule = .after_defer;
                 } else if (decl_run >= 2 and isControl(line)) {
                     rule = .after_decl_run;
