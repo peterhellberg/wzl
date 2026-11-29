@@ -3,9 +3,19 @@ name: test
 on:
   push:
     branches: [main]
+    paths: &code_paths
+      - 'src/**'
+      - 'build.zig'
+      - 'build.zig.zon'
+      - '.github/workflows/test.yml'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
+    paths: *code_paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
