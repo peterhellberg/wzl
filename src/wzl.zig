@@ -1,11 +1,18 @@
 //! Tiny wsl-inspired whitespace linter for Zig sources.
-//! Rules: blank after `defer`, after a 2+ declaration run before control flow,
-//! after a block before the next statement, and after an early exit (`return`
-//! or `try`) before control flow or `return`.
+//! Rules: blank after `defer`, after declarations and loops, after blocks and
+//! switch expressions, and after early exits.
 
 const std = @import("std");
 
-const Rule = enum { after_defer, after_decl_run, after_block, after_early_exit };
+const Rule = enum {
+    after_defer,
+    after_decl_run,
+    after_block,
+    after_early_exit,
+    after_decl,
+    after_switch,
+    after_inline_loop,
+};
 
 fn starts(line: []const u8, prefix: []const u8) bool {
     return std.mem.startsWith(u8, line, prefix);
@@ -33,6 +40,24 @@ fn isBlockEnd(line: []const u8) bool {
     return std.mem.eql(u8, line, "}");
 }
 
+fn isAssignment(line: []const u8) bool {
+    if (isDecl(line) or starts(line, "defer ") or isControl(line) or starts(line, "return ") or
+        starts(line, ".") or std.mem.indexOf(u8, line, ": ") != null)
+    {
+        return false;
+    }
+
+    return std.mem.indexOf(u8, line, " = ") != null or
+        std.mem.indexOf(u8, line, "+=") != null or
+        std.mem.indexOf(u8, line, "-=") != null or
+        std.mem.indexOf(u8, line, "*=") != null or
+        std.mem.indexOf(u8, line, "/=") != null;
+}
+
+fn isInlineLoop(line: []const u8) bool {
+    return (starts(line, "for ") or starts(line, "while ")) and !std.mem.endsWith(u8, line, "{");
+}
+
 test "classification" {
     try std.testing.expectEqual(@as(usize, 4), indent("    var x = 1"));
     try std.testing.expect(isDecl("const x = 1"));
@@ -46,6 +71,14 @@ test "classification" {
     try std.testing.expect(!isBlockEnd("},"));
     try std.testing.expect(!isBlockEnd("});"));
     try std.testing.expect(!isBlockEnd("} else {"));
+    try std.testing.expect(isAssignment("digits[len] = d;"));
+    try std.testing.expect(!isAssignment("const d = 1;"));
+    try std.testing.expect(!isAssignment("defer free(x);"));
+    try std.testing.expect(isAssignment("pos += take;"));
+    try std.testing.expect(!isAssignment("bytes: []u8 = @splat(0),"));
+    try std.testing.expect(!isAssignment(".count = 1,"));
+    try std.testing.expect(isInlineLoop("for (0..n) |i| use(i);"));
+    try std.testing.expect(!isInlineLoop("for (0..n) |i| {"));
 }
 
 fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, violations: *usize, fixed: *usize) !void {
@@ -60,6 +93,7 @@ fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, 
     var blank = false;
     var prev: ?[]const u8 = null;
     var prev_indent: usize = 0;
+    var in_switch = false;
     var inserts: std.ArrayList(usize) = .empty;
     defer inserts.deinit(allocator);
 
@@ -89,6 +123,12 @@ fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, 
                     rule = .after_decl_run;
                 } else if (isBlockEnd(p) and !isDecl(line) and !starts(line, "}") and current_indent <= prev_indent) {
                     rule = .after_block;
+                } else if (in_switch and std.mem.eql(u8, p, "};") and !isDecl(line) and !starts(line, "}")) {
+                    rule = .after_switch;
+                } else if (isDecl(p) and isAssignment(line)) {
+                    rule = .after_decl;
+                } else if (isInlineLoop(p) and isAssignment(line)) {
+                    rule = .after_inline_loop;
                 }
 
                 if (rule) |r| {
@@ -101,6 +141,8 @@ fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, 
                         violations.* += 1;
                     }
                 }
+
+                if (in_switch and std.mem.eql(u8, p, "};")) in_switch = false;
             }
         }
 
@@ -109,6 +151,8 @@ fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, 
         } else {
             decl_run = 0;
         }
+
+        if (std.mem.indexOf(u8, line, "switch (") != null and std.mem.endsWith(u8, line, "{")) in_switch = true;
 
         prev = line;
         prev_indent = current_indent;

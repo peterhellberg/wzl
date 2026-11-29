@@ -59,6 +59,12 @@ project's root.
 4. **After an early exit** — a statement containing `return` or `try` needs a
    blank line before a following `return`, `if`, `for`, or `while`, unless the
    statement ends a block opener (`while (try ...) {`).
+5. **After a declaration** — a `const`/`var` declaration followed by an
+   assignment needs a blank line.
+6. **After a switch expression** — the `};` closing a `switch` needs a blank
+   line before the next non-declaration statement.
+7. **After a single-line loop** — a one-line `for`/`while` followed by an
+   assignment needs a blank line.
 
 For example:
 
@@ -81,7 +87,8 @@ block after a nested block.
 ## Output and exit status
 
 Diagnostics go to stderr as `path:line: rule: source line`, where `rule` is one
-of `after_defer`, `after_decl_run`, `after_block`, or `after_early_exit`.
+of `after_defer`, `after_decl_run`, `after_block`, `after_early_exit`,
+`after_decl`, `after_switch`, or `after_inline_loop`.
 
 | Mode             | No violations | Violations found |
 | ---------------- | ------------- | ---------------- |
