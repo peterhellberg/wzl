@@ -1,4 +1,4 @@
-# 🦦 wzl
+# wzl 🦦
 
 A tiny whitespace linter for Zig, inspired by Go's
 [wsl](https://github.com/bombsimon/wsl). The name means "whitespace Zig linter".
