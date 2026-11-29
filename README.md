@@ -54,10 +54,11 @@ project's root.
 2. **After declaration runs** — two or more consecutive `const`/`var`
    declarations need a blank line before an `if`, `for`, or `while`.
 3. **After blocks** — a bare `}` needs a blank line before the next sibling
-   statement at the same or outer indentation. Closers like `};`, `},` and
-   `});` are not block ends.
+   statement at the same or outer indentation. Declarations and closing braces
+   are exempt. Closers like `};`, `},` and `});` are not block ends.
 4. **After an early exit** — a statement containing `return` or `try` needs a
-   blank line before a following `return`, `if`, `for`, or `while`.
+   blank line before a following `return`, `if`, `for`, or `while`, unless the
+   statement ends a block opener (`while (try ...) {`).
 
 For example:
 
@@ -72,9 +73,10 @@ defer free(x);
 use(x);
 ```
 
-Deliberately allowed: a single declaration cuddled with the control statement
-that uses it, `else if` chains, consecutive closing braces, switch-case arm
-closings (`},`), and statements inside the enclosing block after a nested block.
+Deliberately allowed: a single declaration without an early exit cuddled with
+the control statement that uses it, `else if` chains, consecutive closing
+braces, switch-case arm closings (`},`), and statements inside the enclosing
+block after a nested block.
 
 ## Output and exit status
 
