@@ -24,7 +24,8 @@ const Rule = enum {
 
 /// What a statement is, judged by its first line.
 const Kind = enum {
-    decl, // const/var
+    const_decl, // const x = ...
+    var_decl, // var x = ...
     assign, // x = ..., x += ..., _ = ...
     expr, // calls, try ..., @builtin(...), unreachable
     control, // if/for/while/switch statements
@@ -193,7 +194,9 @@ fn kindOf(line: []const u8) Kind {
 
     if (isControl(line)) return .control;
 
-    if (isDecl(line)) return .decl;
+    if (starts(line, "const ")) return .const_decl;
+
+    if (starts(line, "var ")) return .var_decl;
 
     if (starts(line, "return") or starts(line, "break") or starts(line, "continue")) return .branch;
 
@@ -212,40 +215,12 @@ fn kindOf(line: []const u8) Kind {
     return .expr;
 }
 
-/// Whether `word` occurs in `line` as a whole token.
-fn hasWord(line: []const u8, word: []const u8) bool {
-    if (word.len == 0) return false;
-
-    var from: usize = 0;
-
-    while (std.mem.indexOfPos(u8, line, from, word)) |at| {
-        const before_ok = at == 0 or !isIdentChar(line[at - 1]);
-        const after = at + word.len;
-        const after_ok = after >= line.len or !isIdentChar(line[after]);
-
-        if (before_ok and after_ok) return true;
-
-        from = at + 1;
-    }
-
-    return false;
-}
-
-/// The name a declaration or assignment binds: `x` in `const x = ...` and
-/// `self.count` in `self.count += 1`.
-fn boundName(line: []const u8) []const u8 {
-    if (isDecl(line)) {
-        const rest = line[std.mem.indexOfScalar(u8, line, ' ').? + 1 ..];
-        var n: usize = 0;
-
-        while (n < rest.len and isIdentChar(rest[n])) : (n += 1) {}
-
-        return rest[0..n];
-    }
-
-    const op = assignOp(line) orelse return "";
-
-    return std.mem.trim(u8, line[0..op.start], " ");
+/// Kinds that may only be cuddled with statements of the same kind.
+fn isCuddleKind(kind: Kind) bool {
+    return switch (kind) {
+        .const_decl, .var_decl, .assign, .expr => true,
+        else => false,
+    };
 }
 
 /// A statement head: the first line of the previous statement at an indent.
@@ -253,8 +228,6 @@ const Head = struct {
     indent: usize,
     code: []const u8,
     kind: Kind,
-    /// Consecutive cuddled declarations and assignments ending here.
-    run: usize,
 };
 
 fn lint(allocator: std.mem.Allocator, content: []const u8) !std.ArrayList(Finding) {
@@ -307,7 +280,6 @@ fn lint(allocator: std.mem.Allocator, content: []const u8) !std.ArrayList(Findin
         while (heads.items.len > 0 and heads.items[heads.items.len - 1].indent > ind) _ = heads.pop();
 
         const kind = kindOf(code);
-        var run: usize = if (kind == .decl or kind == .assign) 1 else 0;
 
         const sibling: ?Head = if (!block_start and heads.items.len > 0 and heads.items[heads.items.len - 1].indent == ind)
             heads.items[heads.items.len - 1]
@@ -321,7 +293,6 @@ fn lint(allocator: std.mem.Allocator, content: []const u8) !std.ArrayList(Findin
             const block = closer != null and std.mem.eql(u8, closer.?, "}");
             const inline_control = p.kind == .control and !ends(p.code, "{") and !block;
             const switch_expr = closer != null and std.mem.eql(u8, closer.?, "};") and std.mem.indexOf(u8, p.code, "switch (") != null;
-            const early_exit = hasWord(p.code, "try") or hasWord(p.code, "return");
 
             var rule: ?Rule = null;
 
@@ -331,32 +302,27 @@ fn lint(allocator: std.mem.Allocator, content: []const u8) !std.ArrayList(Findin
                 rule = .after_block;
             } else if (inline_control) {
                 rule = .after_inline_control;
-            } else if (switch_expr and kind != .decl) {
+            } else if (switch_expr and kind != .const_decl and kind != .var_decl) {
                 rule = .after_switch;
             } else if (kind == .branch) {
                 rule = .before_return;
             } else if (kind == .control) {
-                const uses_it = (p.kind == .decl or p.kind == .assign) and p.run == 1 and
-                    !early_exit and hasWord(code, boundName(p.code));
-
-                if (!uses_it) rule = .before_control;
-            } else if (p.kind != kind) {
+                rule = .before_control;
+            } else if (p.kind != kind and isCuddleKind(kind)) {
                 rule = switch (p.kind) {
-                    .decl => if (kind == .assign or kind == .expr) .after_decl else null,
-                    .assign => if (kind == .decl or kind == .expr) .after_assign else null,
-                    .expr => if (kind == .decl or kind == .assign) .after_expr else null,
+                    .const_decl, .var_decl => .after_decl,
+                    .assign => .after_assign,
+                    .expr => .after_expr,
                     else => null,
                 };
             }
 
             if (rule) |r| {
                 try findings.append(allocator, .{ .line = line_no, .insert_before = comment_start orelse line_no, .rule = r });
-            } else if (run == 1 and (p.kind == .decl or p.kind == .assign)) {
-                run = p.run + 1;
             }
         }
 
-        const head: Head = .{ .indent = ind, .code = code, .kind = kind, .run = run };
+        const head: Head = .{ .indent = ind, .code = code, .kind = kind };
 
         if (sibling != null) {
             heads.items[heads.items.len - 1] = head;
@@ -373,6 +339,7 @@ fn check(allocator: std.mem.Allocator, io: std.Io, path: []const u8, fix: bool, 
     defer file.close(io);
 
     var buf: [1 << 20]u8 = undefined;
+
     const content = buf[0..try file.readPositionalAll(io, &buf, 0)];
 
     var findings = try lint(allocator, content);
@@ -511,7 +478,8 @@ fn expectFindings(source: []const u8, expected: []const Expected) !void {
 
 test "classification" {
     try std.testing.expectEqual(@as(usize, 4), indent("    var x = 1"));
-    try std.testing.expectEqual(Kind.decl, kindOf("const x = 1;"));
+    try std.testing.expectEqual(Kind.const_decl, kindOf("const x = 1;"));
+    try std.testing.expectEqual(Kind.var_decl, kindOf("var x: u8 = 1;"));
     try std.testing.expectEqual(Kind.assign, kindOf("digits[len] = d;"));
     try std.testing.expectEqual(Kind.assign, kindOf("pos += take;"));
     try std.testing.expectEqual(Kind.assign, kindOf("x |= 1;"));
@@ -530,10 +498,6 @@ test "classification" {
     try std.testing.expectEqual(Kind.other, kindOf(".count = 1,"));
     try std.testing.expectEqual(Kind.other, kindOf("if (a) \"x\" else \"y\","));
     try std.testing.expectEqual(Kind.other, kindOf("0x4a => {"));
-    try std.testing.expectEqualStrings("self.count", boundName("self.count += 1;"));
-    try std.testing.expectEqualStrings("t", boundName("var t = 1;"));
-    try std.testing.expect(hasWord("if (t < 1)", "t"));
-    try std.testing.expect(!hasWord("if (total < 1)", "t"));
 }
 
 test "codePart ignores comments and strings" {
@@ -585,36 +549,30 @@ test "one-line control statements" {
     , &.{.{ .line = 4, .rule = .after_inline_control }});
 }
 
-test "control only cuddles one declaration or assignment it uses" {
+test "control statements are never cuddled" {
     try expectFindings(
         \\fn f() void {
-        \\    var t = 1;
-        \\    for (xs) |x| {
-        \\        use(x);
+        \\    var n: usize = 0;
+        \\    while (n < 10) {
+        \\        n += 1;
         \\    }
+        \\
+        \\    const len = g();
+        \\    if (len > 10) return;
         \\}
-    , &.{.{ .line = 3, .rule = .before_control }});
+    , &.{ .{ .line = 3, .rule = .before_control }, .{ .line = 8, .rule = .before_control } });
+}
+
+test "const and var are different kinds" {
     try expectFindings(
         \\fn f() void {
-        \\    const rest = g();
-        \\    if (rest.len == 0) return;
+        \\    var apdu_buf: [261]u8 = undefined;
+        \\    const a = try build(&apdu_buf);
+        \\    const resp = try send(a);
+        \\    var x = resp;
+        \\    var y = x;
         \\}
-    , &.{});
-    try expectFindings(
-        \\fn f() void {
-        \\    const a = 1;
-        \\    const b = 2;
-        \\    if (b == a) return;
-        \\}
-    , &.{.{ .line = 4, .rule = .before_control }});
-    try expectFindings(
-        \\fn f() !void {
-        \\    const a = try g();
-        \\    if (a) return;
-        \\    use(a);
-        \\    if (a) return;
-        \\}
-    , &.{ .{ .line = 3, .rule = .before_control }, .{ .line = 4, .rule = .after_inline_control }, .{ .line = 5, .rule = .before_control } });
+    , &.{ .{ .line = 3, .rule = .after_decl }, .{ .line = 5, .rule = .after_decl } });
 }
 
 test "return is never cuddled" {
@@ -704,7 +662,7 @@ test "comments are ignored, and the blank line goes above them" {
         \\    // because
         \\    b = 1;
         \\}
-    , &.{.{ .line = 6, .rule = .after_inline_control }});
+    , &.{ .{ .line = 3, .rule = .before_control }, .{ .line = 6, .rule = .after_inline_control } });
 
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

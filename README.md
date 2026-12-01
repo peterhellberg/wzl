@@ -78,12 +78,11 @@ A blank line is required:
 5. **Before `return`** (`before_return`): before `return`, `break` and
    `continue`, unless they are the first statement in their block.
 6. **Before control** (`before_control`): before `if`, `for`, `while` and
-   `switch`, unless the statement above is a single declaration or assignment
-   whose name the control statement uses, and which has no `try` or `return`.
+   `switch` statements, unless they are the first statement in their block.
 7. **Between kinds** (`after_decl`, `after_assign`, `after_expr`): between a
-   declaration (`const`/`var`), an assignment (`=`, `+=`, `|=`, `*%=`, ...)
-   and an expression statement (calls, `try ...`, `@memcpy(...)`). Statements
-   of the same kind may be cuddled.
+   `const` declaration, a `var` declaration, an assignment (`=`, `+=`, `|=`,
+   `*%=`, ...) and an expression statement (calls, `try ...`,
+   `@memcpy(...)`). Statements of the same kind may be cuddled.
 
 For example:
 
@@ -104,11 +103,15 @@ buf[2] = 0x90;
 reply(buf[0..3]);
 ```
 
-Allowed:
-
 ```zig
-const rest = parse(input);
-if (rest.len == 0) return;
+// violation
+var n: usize = 0;
+while (n < 10) : (n += 1) {}
+
+// fixed
+var n: usize = 0;
+
+while (n < 10) : (n += 1) {}
 ```
 
 ## Output and exit status
