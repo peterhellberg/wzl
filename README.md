@@ -49,46 +49,63 @@ project's root.
 
 ## Rules
 
-1. **After `defer`** — a single-line `defer` statement must be followed by a
-   blank line, unless the block is ending. A `defer { ... }` block is left alone.
-2. **After declaration runs** — two or more consecutive `const`/`var`
-   declarations need a blank line before an `if`, `for`, or `while`.
-3. **After blocks** — a bare `}` needs a blank line before the next sibling
-   statement at the same or outer indentation. Declarations and closing braces
-   are exempt. Closers like `};`, `},` and `});` are not block ends.
-4. **After an early exit** — a statement containing `return` or `try` needs a
-   blank line before a following `return`, `if`, `for`, or `while`, unless the
-   statement ends a block opener (`while (try ...) {`).
-5. **After a declaration** — a `const`/`var` declaration followed by an
-   assignment needs a blank line.
-6. **After a switch expression** — the `};` closing a `switch` needs a blank
-   line before the next non-declaration statement.
-7. **After a single-line loop** — a one-line `for`/`while` followed by an
-   assignment needs a blank line.
+wzl reads `zig fmt` output and compares each statement with the previous
+statement in the same block, judging a multi-line statement by its first line.
+Comments and string contents are ignored, and a required blank line goes above
+any comment attached to the statement. Call arguments, container fields and
+switch prongs are list items, not statements, and are left alone. A blank line
+is never required at the start of a block.
+
+A blank line is required:
+
+1. **After `defer`** (`after_defer`): after a single-line `defer` or
+   `errdefer`.
+2. **After blocks** (`after_block`): after a statement that ends with a bare
+   `}`, such as an `if`, `for`, `while` or `switch` block, or a function.
+3. **After one-line control** (`after_inline_control`): after a one-line
+   `if`, `for` or `while`, such as `if (x) return;` or `for (xs) |x| use(x);`.
+4. **After a switch expression** (`after_switch`): after the `};` closing a
+   `switch` expression, unless a declaration follows.
+5. **Before `return`** (`before_return`): before `return`, `break` and
+   `continue`, unless they are the first statement in their block.
+6. **Before control** (`before_control`): before `if`, `for`, `while` and
+   `switch`, unless the statement above is a single declaration or assignment
+   whose name the control statement uses, and which has no `try` or `return`.
+7. **Between kinds** (`after_decl`, `after_assign`, `after_expr`): between a
+   declaration (`const`/`var`), an assignment (`=`, `+=`, `|=`, `*%=`, ...)
+   and an expression statement (calls, `try ...`, `@memcpy(...)`). Statements
+   of the same kind may be cuddled.
 
 For example:
 
 ```zig
 // violation
-defer free(x);
-use(x);
+var buf: [4]u8 = undefined;
+@memcpy(buf[0..2], data);
+buf[2] = 0x90;
+reply(buf[0..3]);
 
 // fixed
-defer free(x);
+var buf: [4]u8 = undefined;
 
-use(x);
+@memcpy(buf[0..2], data);
+
+buf[2] = 0x90;
+
+reply(buf[0..3]);
 ```
 
-Deliberately allowed: a single declaration without an early exit cuddled with
-the control statement that uses it, `else if` chains, consecutive closing
-braces, switch-case arm closings (`},`), and statements inside the enclosing
-block after a nested block.
+Allowed:
+
+```zig
+const rest = parse(input);
+if (rest.len == 0) return;
+```
 
 ## Output and exit status
 
 Diagnostics go to stderr as `path:line: rule: source line`, where `rule` is one
-of `after_defer`, `after_decl_run`, `after_block`, `after_early_exit`,
-`after_decl`, `after_switch`, or `after_inline_loop`.
+of the names in parentheses above.
 
 | Mode             | No violations | Violations found |
 | ---------------- | ------------- | ---------------- |
