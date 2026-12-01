@@ -154,6 +154,30 @@ fn isAssignment(line: []const u8) bool {
     return assignOp(line) != null;
 }
 
+/// Whether `line` continues the statement on `prev` rather than starting a
+/// new one. A statement can only start after a line that ends one (`;`), a
+/// block (`{`, `}`) or a list item (`,`). `zig fmt` also puts some
+/// continuation lines at the statement's own indent: the `{` after a
+/// multi-line condition, `else` in a multi-line `if` expression, `;` and `++`
+/// after a multi-line string, and `asm` operand lines.
+fn isContinuation(prev: []const u8, line: []const u8) bool {
+    if (starts(line, "\\\\")) return true;
+
+    if (prev.len == 0) return false;
+
+    if (starts(prev, "\\\\")) return true;
+
+    const continuation_starts = [_][]const u8{ "{", "else", ";", ":", "++", "**", "orelse", "catch", "and ", "or " };
+
+    for (continuation_starts) |prefix| {
+        if (starts(line, prefix)) return true;
+    }
+
+    const last = prev[prev.len - 1];
+
+    return std.mem.indexOfScalar(u8, ";{},", last) == null;
+}
+
 fn isClosing(line: []const u8) bool {
     return line.len > 0 and std.mem.indexOfScalar(u8, "})],", line[0]) != null;
 }
@@ -278,7 +302,7 @@ fn lint(allocator: std.mem.Allocator, content: []const u8) !std.ArrayList(Findin
         // multi-line string lines, or continuation lines.
         const block_start = ind > prev_indent and ends(prev, "{");
 
-        if (isClosing(code) or starts(code, "\\\\") or (ind > prev_indent and !block_start)) continue;
+        if (isClosing(code) or isContinuation(prev, code) or (ind > prev_indent and !block_start)) continue;
 
         while (heads.items.len > 0 and heads.items[heads.items.len - 1].indent > ind) _ = heads.pop();
 
@@ -721,6 +745,42 @@ test "arguments, fields and prongs are not statements" {
         \\    };
         \\}
     , &.{.{ .line = 7, .rule = .after_expr }});
+}
+
+test "continuation lines at the statement's own indent are left alone" {
+    try expectFindings(
+        \\fn f() void {
+        \\    if (a and
+        \\        b)
+        \\    {
+        \\        g();
+        \\    }
+        \\
+        \\    const x = if (a)
+        \\        b
+        \\    else
+        \\        c;
+        \\    const s =
+        \\        \\\\text
+        \\    ++ "\\n";
+        \\    const t =
+        \\        \\\\text
+        \\    ;
+        \\    asm volatile ("x"
+        \\        : [r] "=r" (-> u32),
+        \\        :
+        \\        : .{ .memory = true });
+        \\    const v = switch (k) {
+        \\        .linux => if (p or
+        \\            q)
+        \\            r
+        \\        else {},
+        \\    };
+        \\}
+    , &.{
+        .{ .line = 18, .rule = .after_decl },
+        .{ .line = 22, .rule = .after_expr },
+    });
 }
 
 test "multi-line statements are judged by their first line" {

@@ -51,10 +51,19 @@ project's root.
 
 wzl reads `zig fmt` output and compares each statement with the previous
 statement in the same block, judging a multi-line statement by its first line.
-Comments and string contents are ignored, and a required blank line goes above
-any comment attached to the statement. Call arguments, container fields and
-switch prongs are list items, not statements, and are left alone. A blank line
-is never required at the start of a block.
+A line only starts a new statement after a line ending in `;`, `{`, `}` or
+`,`; everything else is a continuation, including the lines `zig fmt` keeps at
+the statement's own indent (the `{` after a multi-line condition, `else` in a
+multi-line `if` expression, `;` or `++` after a multi-line string, and `asm`
+operands). Comments and string contents are ignored, and a required blank line
+goes above any comment attached to the statement. Call arguments, container
+fields and switch prongs are list items, not statements, and are left alone. A
+blank line is never required at the start of a block.
+
+> [!NOTE]
+> wzl only inserts blank lines where `zig fmt` keeps them: after `wzl -w`,
+> `zig fmt --check` passes and a second `wzl` run is clean. This is checked
+> against the Zig standard library.
 
 A blank line is required:
 
